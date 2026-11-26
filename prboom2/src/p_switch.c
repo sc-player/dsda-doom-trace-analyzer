@@ -43,6 +43,7 @@
 #include "e6y.h"//e6y
 
 #include "dsda.h"
+#include "dsda/trace.h"
 #include "dsda/map_format.h"
 
 //==================================================================
@@ -412,6 +413,7 @@ P_UseSpecialLine
   dboolean      bossaction)
 {
   dsda_WatchLineActivation(line, thing);
+  dsda_TraceLine(line, thing, "use");
 
   if (map_format.hexen)
   {

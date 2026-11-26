@@ -64,6 +64,7 @@
 #include "e6y.h"//e6y
 
 #include "dsda.h"
+#include "dsda/trace.h"
 #include "dsda/args.h"
 #include "dsda/configuration.h"
 #include "dsda/global.h"
@@ -1596,6 +1597,7 @@ void P_CrossCompatibleSpecialLine(line_t *line, int side, mobj_t *thing, dboolea
   int ok;
 
   dsda_WatchLineActivation(line, thing);
+  dsda_TraceLine(line, thing, "cross");
 
   //  Things that should never trigger lines
   //
@@ -2540,6 +2542,8 @@ void P_CrossZDoomSpecialLine(line_t *line, int side, mobj_t *thing, dboolean bos
 
 void P_ShootCompatibleSpecialLine(mobj_t *thing, line_t *line)
 {
+  dsda_TraceLine(line, thing, "shoot");
+
   //jff 02/04/98 add check here for generalized linedef
   if (!demo_compatibility)
   {

@@ -38,6 +38,7 @@
 #include "dsda/mouse.h"
 #include "dsda/settings.h"
 #include "dsda/split_tracker.h"
+#include "dsda/trace.h"
 #include "dsda/tracker.h"
 #include "dsda/wad_stats.h"
 #include "dsda.h"
@@ -155,6 +156,7 @@ void dsda_ReadCommandLine(void) {
   dsda_track_100k = dsda_Flag(dsda_arg_track_100k);
   dsda_track_reality = dsda_Flag(dsda_arg_track_reality);
   dsda_analysis = dsda_Flag(dsda_arg_analysis);
+  dsda_InitTrace();
   dsda_time_keys = dsda_SimpleIntArg(dsda_arg_time_keys);
   dsda_time_use = dsda_SimpleIntArg(dsda_arg_time_use);
   dsda_time_secrets = dsda_SimpleIntArg(dsda_arg_time_secrets);
@@ -245,6 +247,8 @@ void dsda_WatchReborn(int playernum) {
 }
 
 void dsda_WatchCard(card_t card) {
+  dsda_TraceCard(card);
+
   if (dsda_time_keys)
     switch (card) {
       case it_bluecard:
@@ -268,6 +272,8 @@ static int player_damage_leveltime;
 int player_damage_last_tic;
 
 void dsda_WatchDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int damage) {
+  dsda_TraceDamage(target, inflictor, source, damage);
+
   if (
     ((source && source->player) || (inflictor && inflictor->intflags & MIF_PLAYER_DAMAGED_BARREL)) \
     && damage != TELEFRAG_DAMAGE
@@ -298,6 +304,8 @@ void dsda_WatchDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int dam
 }
 
 void dsda_WatchDeath(mobj_t* thing) {
+  dsda_TraceDeath(thing);
+
   if (thing->flags & MF_COUNTKILL) {
     ++dsda_kills_on_map;
 
@@ -395,6 +403,7 @@ int dsda_MaxKillRequirement() {
 }
 
 void dsda_WatchPTickCompleted(void) {
+  dsda_TraceTic();
   dsda_FlipLineActivationTracker();
 }
 
@@ -540,6 +549,8 @@ void dsda_WatchWeaponFire(weapontype_t weapon) {
 }
 
 void dsda_WatchSecret(void) {
+  dsda_TraceSecret();
+
   if (dsda_time_secrets)
     dsda_AddSplit(DSDA_SPLIT_SECRET, dsda_time_secrets);
 }

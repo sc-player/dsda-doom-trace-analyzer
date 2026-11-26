@@ -87,6 +87,7 @@
 #include "e6y.h"//e6y
 
 #include "dsda.h"
+#include "dsda/trace.h"
 #include "dsda/aim.h"
 #include "dsda/args.h"
 #include "dsda/brute_force.h"
@@ -2139,6 +2140,7 @@ void G_ExitLevel(int position)
   secretexit = false;
   gameaction = ga_completed;
   dsda_UpdateLeaveData(0, position, 0, 0);
+  dsda_TraceExit(false);
 }
 
 // Here's for the german edition.
@@ -2152,6 +2154,7 @@ void G_SecretExitLevel(int position)
     secretexit = false;
   gameaction = ga_completed;
   dsda_UpdateLeaveData(0, position, 0, 0);
+  dsda_TraceExit(true);
 }
 
 //

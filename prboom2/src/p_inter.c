@@ -53,6 +53,7 @@
 #include "e6y.h"//e6y
 
 #include "dsda.h"
+#include "dsda/trace.h"
 #include "dsda/map_format.h"
 #include "dsda/mapinfo.h"
 #include "dsda/messenger.h"
@@ -809,6 +810,8 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
 
   if (special->flags2 & MF2_COUNTSECRET)
     P_PlayerCollectSecret(player);
+
+  dsda_TracePickup(special);
 
   P_RemoveMobj (special);
   player->bonuscount += BONUSADD;

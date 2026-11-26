@@ -1,0 +1,203 @@
+//
+// Copyright(C) 2026
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// DESCRIPTION:
+//	DSDA Trace - per-tic CSV export of player state and game events
+//
+//  Enabled with -trace <file.csv>. Read-only observer: never changes game
+//  state, so demo sync is unaffected.
+//
+//  One CSV, one row per line:
+//    tic,type,x,y,z,angle,speed,sector,health,armor,weapon,kills,items,secrets,
+//    fwd,side,turn,buttons,detail
+//  type = "tic" for the once-per-gametic player snapshot, otherwise an event:
+//    kill, pickup, line_cross, line_use, damage, secret, key, exit
+//  For events, x/y/z/angle/... are the player's state at that moment;
+//  detail holds event specifics as key=value pairs separated by ';'.
+//
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "doomstat.h"
+#include "info.h"
+#include "p_spec.h"
+#include "m_file.h"
+#include "lprintf.h"
+#include "i_system.h"
+
+#include "dsda/args.h"
+
+#include "trace.h"
+
+extern int num_sprites;
+
+static FILE* trace_file;
+
+static void dsda_CloseTrace(void) {
+  if (trace_file) {
+    fclose(trace_file);
+    trace_file = NULL;
+  }
+}
+
+void dsda_InitTrace(void) {
+  dsda_arg_t* arg = dsda_Arg(dsda_arg_trace);
+
+  if (!arg->found)
+    return;
+
+  trace_file = M_OpenFile(arg->value.v_string, "w");
+  if (!trace_file) {
+    lprintf(LO_ERROR, "dsda_InitTrace: unable to open %s\n", arg->value.v_string);
+    return;
+  }
+
+  fprintf(trace_file,
+          "tic,type,x,y,z,angle,speed,sector,health,armor,weapon,kills,items,secrets,"
+          "fwd,side,turn,buttons,detail\n");
+
+  I_AtExit(dsda_CloseTrace, true, "dsda_CloseTrace", exit_priority_normal);
+}
+
+static player_t* dsda_TracePlayer(void) {
+  player_t* player = &players[displayplayer];
+
+  return player->mo ? player : NULL;
+}
+
+static const char* dsda_ThingName(mobj_t* mo) {
+  if (!mo)
+    return "none";
+
+  if (mo->player)
+    return "player";
+
+  if (mo->sprite >= 0 && mo->sprite < num_sprites && sprnames[mo->sprite])
+    return sprnames[mo->sprite];
+
+  return "unknown";
+}
+
+static void dsda_TraceRow(const char* type, const char* detail) {
+  player_t* player;
+  mobj_t* mo;
+  double speed;
+
+  if (!trace_file || gamestate != GS_LEVEL)
+    return;
+
+  player = dsda_TracePlayer();
+  if (!player)
+    return;
+
+  mo = player->mo;
+  speed = sqrt((double) mo->momx * mo->momx + (double) mo->momy * mo->momy) / FRACUNIT;
+
+  fprintf(trace_file,
+          "%d,%s,%.2f,%.2f,%.2f,%.2f,%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s\n",
+          leveltime, type,
+          (double) mo->x / FRACUNIT, (double) mo->y / FRACUNIT, (double) mo->z / FRACUNIT,
+          (double) mo->angle * 360.0 / 4294967296.0,
+          speed,
+          mo->subsector ? mo->subsector->sector->iSectorID : -1,
+          player->health, player->armorpoints[ARMOR_ARMOR], player->readyweapon,
+          player->killcount, player->itemcount, player->secretcount,
+          player->cmd.forwardmove, player->cmd.sidemove, player->cmd.angleturn,
+          player->cmd.buttons,
+          detail ? detail : "");
+}
+
+void dsda_TraceTic(void) {
+  dsda_TraceRow("tic", NULL);
+}
+
+void dsda_TraceDeath(mobj_t* thing) {
+  char detail[128];
+
+  if (!trace_file || !(thing->flags & MF_COUNTKILL))
+    return;
+
+  snprintf(detail, sizeof(detail), "thing=%s;type=%d;tx=%.0f;ty=%.0f",
+           dsda_ThingName(thing), thing->type,
+           (double) thing->x / FRACUNIT, (double) thing->y / FRACUNIT);
+  dsda_TraceRow("kill", detail);
+}
+
+void dsda_TracePickup(mobj_t* special) {
+  char detail[128];
+
+  if (!trace_file)
+    return;
+
+  snprintf(detail, sizeof(detail), "thing=%s;type=%d;counted=%d;tx=%.0f;ty=%.0f",
+           dsda_ThingName(special), special->type, !!(special->flags & MF_COUNTITEM),
+           (double) special->x / FRACUNIT, (double) special->y / FRACUNIT);
+  dsda_TraceRow("pickup", detail);
+}
+
+void dsda_TraceLine(line_t* line, mobj_t* mo, const char* how) {
+  static int last_line = -1, last_tic = -1;
+  char type[32], detail[128];
+
+  if (!trace_file || !mo || !mo->player || !line->special)
+    return;
+
+  if (
+    !strcmp(how, "shoot") &&
+    line->special != 24 && line->special != 46 && line->special != 47 &&
+    line->special < GenCrusherBase
+  )
+    return;
+
+  // repeatable walkover lines fire on every crossing; collapse same-tic repeats
+  if (line->iLineID == last_line && leveltime == last_tic)
+    return;
+  last_line = line->iLineID;
+  last_tic = leveltime;
+
+  snprintf(type, sizeof(type), "line_%s", how);
+  snprintf(detail, sizeof(detail), "line=%d;special=%d;tag=%d",
+           line->iLineID, line->special, line->id);
+  dsda_TraceRow(type, detail);
+}
+
+void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int damage) {
+  char detail[128];
+
+  if (!trace_file || !target->player)
+    return;
+
+  snprintf(detail, sizeof(detail), "amount=%d;source=%s;inflictor=%s",
+           damage, dsda_ThingName(source), dsda_ThingName(inflictor));
+  dsda_TraceRow("damage", detail);
+}
+
+void dsda_TraceSecret(void) {
+  dsda_TraceRow("secret", NULL);
+}
+
+void dsda_TraceCard(int card) {
+  char detail[32];
+
+  snprintf(detail, sizeof(detail), "card=%d", card);
+  dsda_TraceRow("key", detail);
+}
+
+void dsda_TraceExit(int secret) {
+  dsda_TraceRow("exit", secret ? "secret=1" : "secret=0");
+
+  if (trace_file)
+    fflush(trace_file);
+}

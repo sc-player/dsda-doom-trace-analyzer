@@ -338,6 +338,11 @@ static arg_config_t arg_config[dsda_arg_count] = {
     "writes level stats to levelstat.txt",
     arg_null,
   },
+  [dsda_arg_trace] = {
+    "-trace", NULL, NULL,
+    "writes per-tic player state and game events to the given csv file",
+    arg_string,
+  },
   [dsda_arg_export_text_file] = {
     "-export_text_file", NULL, NULL,
     "export a dsda-format text file template",

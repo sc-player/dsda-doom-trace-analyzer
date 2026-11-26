@@ -231,6 +231,8 @@ set(COMMON_SRC
     dsda/thing_id.h
     dsda/time.c
     dsda/time.h
+    dsda/trace.c
+    dsda/trace.h
     dsda/tracker.c
     dsda/tracker.h
     dsda/tranmap.c
