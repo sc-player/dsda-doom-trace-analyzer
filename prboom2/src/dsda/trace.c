@@ -22,8 +22,9 @@
 //    fwd,side,turn,buttons,detail
 //  type = "tic" for the once-per-gametic player snapshot, otherwise an event:
 //    kill, pickup, line_cross, line_use, line_shoot, damage, death, secret, key, exit
-//  death: the player's health reached 0, written right after the killing damage
-//    row; detail killer=<source>;inflictor=<inflictor>;damage=<amount>
+//  death: the player died (P_KillMobj on the player's mobj or a voodoo doll), written
+//    right after the killing damage row; detail killer=<source>;inflictor=<inflictor>;
+//    damage=<amount> from that damage (none/0 if the death had no damage that tic)
 //  (kill rows are counted monsters dying, not the player)
 //  For events, x/y/z/angle/... are the player's state at that moment;
 //  detail holds event specifics as key=value pairs separated by ';'.
@@ -126,10 +127,33 @@ void dsda_TraceTic(void) {
   dsda_TraceRow("tic", NULL);
 }
 
+// the last damage taken by a player (or a voodoo doll), for the death row
+static struct {
+  int tic;
+  int amount;
+  char killer[16];
+  char inflictor[16];
+} last_damage = { -1, 0, "none", "none" };
+
 void dsda_TraceDeath(mobj_t* thing) {
   char detail[128];
 
-  if (!trace_file || !(thing->flags & MF_COUNTKILL))
+  if (!trace_file)
+    return;
+
+  // P_KillMobj on a player mobj or a voodoo doll: the player dies (PST_DEAD)
+  if (thing->player) {
+    int same_tic = last_damage.tic == leveltime;
+
+    snprintf(detail, sizeof(detail), "killer=%s;inflictor=%s;damage=%d",
+             same_tic ? last_damage.killer : "none",
+             same_tic ? last_damage.inflictor : "none",
+             same_tic ? last_damage.amount : 0);
+    dsda_TraceRow("death", detail);
+    return;
+  }
+
+  if (!(thing->flags & MF_COUNTKILL))
     return;
 
   snprintf(detail, sizeof(detail), "thing=%s;type=%d;tx=%.0f;ty=%.0f",
@@ -186,12 +210,11 @@ void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int dam
            damage, dsda_ThingName(source), dsda_ThingName(inflictor));
   dsda_TraceRow("damage", detail);
 
-  // player->health is already reduced here (P_DamageMobj); the mobj dies right after this call
-  if (target->player->health <= 0) {
-    snprintf(detail, sizeof(detail), "killer=%s;inflictor=%s;damage=%d",
-             dsda_ThingName(source), dsda_ThingName(inflictor), damage);
-    dsda_TraceRow("death", detail);
-  }
+  // remembered for the death row: P_KillMobj does not get the inflictor or the damage
+  last_damage.tic = leveltime;
+  last_damage.amount = damage;
+  snprintf(last_damage.killer, sizeof(last_damage.killer), "%s", dsda_ThingName(source));
+  snprintf(last_damage.inflictor, sizeof(last_damage.inflictor), "%s", dsda_ThingName(inflictor));
 }
 
 void dsda_TraceSecret(void) {
