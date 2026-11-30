@@ -21,7 +21,10 @@
 //    tic,type,x,y,z,angle,speed,sector,health,armor,weapon,kills,items,secrets,
 //    fwd,side,turn,buttons,detail
 //  type = "tic" for the once-per-gametic player snapshot, otherwise an event:
-//    kill, pickup, line_cross, line_use, damage, secret, key, exit
+//    kill, pickup, line_cross, line_use, line_shoot, damage, death, secret, key, exit
+//  death: the player's health reached 0, written right after the killing damage
+//    row; detail killer=<source>;inflictor=<inflictor>;damage=<amount>
+//  (kill rows are counted monsters dying, not the player)
 //  For events, x/y/z/angle/... are the player's state at that moment;
 //  detail holds event specifics as key=value pairs separated by ';'.
 //
@@ -182,6 +185,13 @@ void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int dam
   snprintf(detail, sizeof(detail), "amount=%d;source=%s;inflictor=%s",
            damage, dsda_ThingName(source), dsda_ThingName(inflictor));
   dsda_TraceRow("damage", detail);
+
+  // player->health is already reduced here (P_DamageMobj); the mobj dies right after this call
+  if (target->player->health <= 0) {
+    snprintf(detail, sizeof(detail), "killer=%s;inflictor=%s;damage=%d",
+             dsda_ThingName(source), dsda_ThingName(inflictor), damage);
+    dsda_TraceRow("death", detail);
+  }
 }
 
 void dsda_TraceSecret(void) {

@@ -109,6 +109,10 @@ void dsda_WriteAnalysis(void) {
   fprintf(fstream, "turbo %d\n", dsda_turbo);
   fprintf(fstream, "solo_net %d\n", solo_net);
   fprintf(fstream, "coop_spawns %d\n", coop_spawns);
+  // trace fork: the inputs of dsda_DetectCategory that are otherwise not printed
+  fprintf(fstream, "any_secrets %d\n", dsda_any_secrets);
+  fprintf(fstream, "any_counted_monsters %d\n", dsda_any_counted_monsters);
+  fprintf(fstream, "any_monsters %d\n", dsda_any_monsters);
   fprintf(fstream, "category %s\n", category);
   fprintf(fstream, "signature %d\n", is_signed);
 
