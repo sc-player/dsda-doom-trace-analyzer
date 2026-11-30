@@ -52,6 +52,7 @@
 #include "dsda.h"
 #include "dsda/aim.h"
 #include "dsda/excmd.h"
+#include "dsda/trace.h"
 
 #define LOWERSPEED   (FRACUNIT*6)
 #define RAISESPEED   (FRACUNIT*6)
@@ -481,6 +482,7 @@ static void P_FireWeapon(player_t *player)
     return;
 
   dsda_WatchWeaponFire(player->readyweapon);
+  dsda_TraceFire(player);
 
   P_SetMobjState(player->mo, pclass[player->pclass].fire_weapon_state);
 

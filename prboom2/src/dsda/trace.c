@@ -19,9 +19,18 @@
 //
 //  One CSV, one row per line:
 //    tic,type,x,y,z,angle,speed,sector,health,armor,weapon,kills,items,secrets,
-//    fwd,side,turn,buttons,detail
+//    fwd,side,turn,buttons,ammo_clip,ammo_shell,ammo_misl,ammo_cell,detail
+//  (ammo_* = player->ammo[0..3]: am_clip, am_shell, am_misl, am_cell in Doom)
 //  type = "tic" for the once-per-gametic player snapshot, otherwise an event:
-//    kill, pickup, line_cross, line_use, line_shoot, damage, death, secret, key, exit
+//    kill, pickup, line_cross, line_use, line_shoot, damage, hit, fire, death, secret, key, exit
+//  kill: thing=<sprite>;type=<mobjtype>;tx;ty;id=<THINGS lump index> (mobj->index, the map
+//    thing it was spawned from) or id=- for a monster spawned during play (lost souls etc.)
+//  damage: damage taken by the player (or a voodoo doll): amount;source;inflictor
+//  hit: damage taken by any other thing (monsters, barrels): target=<sprite>;id=<index or ->;
+//    amount;source;inflictor;target_health=<health before this damage>
+//  fire: the player starts a weapon attack (P_FireWeapon: once per trigger pull and once per
+//    refire while the button is held, not per bullet/pellet); weapon=<readyweapon>;refire=<n>.
+//    The ammo columns are the count before the attack's ammo is taken.
 //  death: the player died (P_KillMobj on the player's mobj or a voodoo doll), written
 //    right after the killing damage row; detail killer=<source>;inflictor=<inflictor>;
 //    damage=<amount> from that damage (none/0 if the death had no damage that tic)
@@ -70,7 +79,7 @@ void dsda_InitTrace(void) {
 
   fprintf(trace_file,
           "tic,type,x,y,z,angle,speed,sector,health,armor,weapon,kills,items,secrets,"
-          "fwd,side,turn,buttons,detail\n");
+          "fwd,side,turn,buttons,ammo_clip,ammo_shell,ammo_misl,ammo_cell,detail\n");
 
   I_AtExit(dsda_CloseTrace, true, "dsda_CloseTrace", exit_priority_normal);
 }
@@ -94,6 +103,15 @@ static const char* dsda_ThingName(mobj_t* mo) {
   return "unknown";
 }
 
+// the map thing (THINGS lump index) a mobj was spawned from, "-" if spawned during play
+static const char* dsda_ThingId(mobj_t* mo, char* buf, size_t size) {
+  if (mo->index < 0 || !mo->spawnpoint.type)
+    return "-";
+
+  snprintf(buf, size, "%d", mo->index);
+  return buf;
+}
+
 static void dsda_TraceRow(const char* type, const char* detail) {
   player_t* player;
   mobj_t* mo;
@@ -110,7 +128,7 @@ static void dsda_TraceRow(const char* type, const char* detail) {
   speed = sqrt((double) mo->momx * mo->momx + (double) mo->momy * mo->momy) / FRACUNIT;
 
   fprintf(trace_file,
-          "%d,%s,%.2f,%.2f,%.2f,%.2f,%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s\n",
+          "%d,%s,%.2f,%.2f,%.2f,%.2f,%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s\n",
           leveltime, type,
           (double) mo->x / FRACUNIT, (double) mo->y / FRACUNIT, (double) mo->z / FRACUNIT,
           (double) mo->angle * 360.0 / 4294967296.0,
@@ -120,6 +138,7 @@ static void dsda_TraceRow(const char* type, const char* detail) {
           player->killcount, player->itemcount, player->secretcount,
           player->cmd.forwardmove, player->cmd.sidemove, player->cmd.angleturn,
           player->cmd.buttons,
+          player->ammo[0], player->ammo[1], player->ammo[2], player->ammo[3],
           detail ? detail : "");
 }
 
@@ -136,7 +155,7 @@ static struct {
 } last_damage = { -1, 0, "none", "none" };
 
 void dsda_TraceDeath(mobj_t* thing) {
-  char detail[128];
+  char detail[128], id[16];
 
   if (!trace_file)
     return;
@@ -156,9 +175,10 @@ void dsda_TraceDeath(mobj_t* thing) {
   if (!(thing->flags & MF_COUNTKILL))
     return;
 
-  snprintf(detail, sizeof(detail), "thing=%s;type=%d;tx=%.0f;ty=%.0f",
+  snprintf(detail, sizeof(detail), "thing=%s;type=%d;tx=%.0f;ty=%.0f;id=%s",
            dsda_ThingName(thing), thing->type,
-           (double) thing->x / FRACUNIT, (double) thing->y / FRACUNIT);
+           (double) thing->x / FRACUNIT, (double) thing->y / FRACUNIT,
+           dsda_ThingId(thing, id, sizeof(id)));
   dsda_TraceRow("kill", detail);
 }
 
@@ -203,8 +223,20 @@ void dsda_TraceLine(line_t* line, mobj_t* mo, const char* how) {
 void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int damage) {
   char detail[128];
 
-  if (!trace_file || !target->player)
+  if (!trace_file)
     return;
+
+  // damage dealt to anything but the player (monsters, barrels); called before the damage is
+  // subtracted, so target->health is the health before this hit
+  if (!target->player) {
+    char id[16];
+
+    snprintf(detail, sizeof(detail), "target=%s;id=%s;amount=%d;source=%s;inflictor=%s;target_health=%d",
+             dsda_ThingName(target), dsda_ThingId(target, id, sizeof(id)), damage,
+             dsda_ThingName(source), dsda_ThingName(inflictor), target->health);
+    dsda_TraceRow("hit", detail);
+    return;
+  }
 
   snprintf(detail, sizeof(detail), "amount=%d;source=%s;inflictor=%s",
            damage, dsda_ThingName(source), dsda_ThingName(inflictor));
@@ -215,6 +247,17 @@ void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int dam
   last_damage.amount = damage;
   snprintf(last_damage.killer, sizeof(last_damage.killer), "%s", dsda_ThingName(source));
   snprintf(last_damage.inflictor, sizeof(last_damage.inflictor), "%s", dsda_ThingName(inflictor));
+}
+
+// called from P_FireWeapon: one row per attack started (trigger pull or refire), not per bullet
+void dsda_TraceFire(player_t* player) {
+  char detail[32];
+
+  if (!trace_file || player != dsda_TracePlayer())
+    return;
+
+  snprintf(detail, sizeof(detail), "weapon=%d;refire=%d", player->readyweapon, player->refire);
+  dsda_TraceRow("fire", detail);
 }
 
 void dsda_TraceSecret(void) {

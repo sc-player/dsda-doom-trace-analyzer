@@ -21,6 +21,7 @@
 #include "r_defs.h"
 #include "d_items.h"
 #include "p_mobj.h"
+#include "d_player.h"
 
 void dsda_InitTrace(void);
 void dsda_TraceTic(void);
@@ -28,6 +29,7 @@ void dsda_TraceDeath(mobj_t* thing);
 void dsda_TracePickup(mobj_t* special);
 void dsda_TraceLine(line_t* line, mobj_t* mo, const char* how);
 void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int damage);
+void dsda_TraceFire(player_t* player);
 void dsda_TraceSecret(void);
 void dsda_TraceCard(int card);
 void dsda_TraceExit(int secret);
