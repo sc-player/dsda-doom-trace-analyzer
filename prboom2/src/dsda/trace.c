@@ -20,7 +20,7 @@
 //  One CSV, one row per line:
 //    tic,type,x,y,z,angle,speed,sector,health,armor,weapon,kills,items,secrets,
 //    fwd,side,turn,buttons,ammo_clip,ammo_shell,ammo_misl,ammo_cell,detail
-//  (ammo_* = player->ammo[0..3]: am_clip, am_shell, am_misl, am_cell in Doom)
+//  (ammo_* = player->ammo[am_clip], [am_shell], [am_misl], [am_cell]; the enum order is clip, shell, cell, misl)
 //  type = "tic" for the once-per-gametic player snapshot, otherwise an event:
 //    kill, pickup, line_cross, line_use, line_shoot, damage, hit, fire, death, secret, key, exit
 //  kill: thing=<sprite>;type=<mobjtype>;tx;ty;id=<THINGS lump index> (mobj->index, the map
@@ -138,7 +138,7 @@ static void dsda_TraceRow(const char* type, const char* detail) {
           player->killcount, player->itemcount, player->secretcount,
           player->cmd.forwardmove, player->cmd.sidemove, player->cmd.angleturn,
           player->cmd.buttons,
-          player->ammo[0], player->ammo[1], player->ammo[2], player->ammo[3],
+          player->ammo[am_clip], player->ammo[am_shell], player->ammo[am_misl], player->ammo[am_cell],
           detail ? detail : "");
 }
 
