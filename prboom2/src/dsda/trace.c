@@ -34,6 +34,11 @@
 //  death: the player died (P_KillMobj on the player's mobj or a voodoo doll), written
 //    right after the killing damage row; detail killer=<source>;inflictor=<inflictor>;
 //    damage=<amount> from that damage (none/0 if the death had no damage that tic)
+//  explode: anything exploding (P_RadiusAttack: rockets, barrels, the arch-vile's fire, MBF/MBF21 actions);
+//    blast=<n>;spot=<sprite>;id=<index or ->;source=<sprite or player>;bx;by;bz=<blast point>;damage;distance
+//    and direct=<sprite>;direct_id=<id> when the exploding missile touched something first.
+//    Hits and player damage that belong to a blast get blast=<n>;part=direct|splash appended: the
+//    missile's contact hit (part=direct) comes before its explode row, the splash hits after it.
 //  (kill rows are counted monsters dying, not the player)
 //  For events, x/y/z/angle/... are the player's state at that moment;
 //  detail holds event specifics as key=value pairs separated by ';'.
@@ -49,6 +54,8 @@
 #include "m_file.h"
 #include "lprintf.h"
 #include "i_system.h"
+#include "p_enemy.h"
+#include "dsda/global.h"
 
 #include "dsda/args.h"
 
@@ -220,26 +227,113 @@ void dsda_TraceLine(line_t* line, mobj_t* mo, const char* how) {
   dsda_TraceRow(type, detail);
 }
 
-void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int damage) {
-  char detail[128];
+// Blasts: every P_RadiusAttack is numbered. A missile that touches something before it explodes takes the
+// next number at the touch (its contact hit is written first, as part=direct) and its explosion reuses it.
+static int blast_count;
+static int blast_stack[8];    // blasts in progress (a radius attack inside a radius attack is rare but possible)
+static int blast_depth;
+static struct { mobj_t* missile; int blast; char target[16]; char id[16]; } pending_direct[16];
+static int pending_next;
+
+// does this missile explode (a radius-attack action in its death frames)?
+static dboolean dsda_MissileExplodes(mobj_t* mo) {
+  statenum_t s = mobjinfo[mo->type].deathstate;
+  int i;
+
+  for (i = 0; i < 16 && s != g_s_null; i++) {
+    state_t* st = &states[s];
+
+    if (st->action == (actionf_t) A_Explode || st->action == (actionf_t) A_Detonate ||
+        st->action == (actionf_t) A_RadiusDamage)
+      return true;
+    if (st->tics < 0 || st->nextstate == s)
+      break;
+    s = st->nextstate;
+  }
+  return false;
+}
+
+// ";blast=<n>;part=..." for damage that belongs to a blast, else ""
+static void dsda_BlastSuffix(mobj_t* target, mobj_t* inflictor, char* out, size_t size) {
+  out[0] = '\0';
+  if (blast_depth) {
+    snprintf(out, size, ";blast=%d;part=splash", blast_stack[blast_depth - 1]);
+    return;
+  }
+  if (inflictor && inflictor != target && inflictor->flags & MF_MISSILE && dsda_MissileExplodes(inflictor)) {
+    int i = pending_next;
+    char id[16];
+
+    pending_next = (pending_next + 1) % 16;
+    pending_direct[i].missile = inflictor;
+    pending_direct[i].blast = ++blast_count;
+    snprintf(pending_direct[i].target, sizeof(pending_direct[i].target), "%s", dsda_ThingName(target));
+    snprintf(pending_direct[i].id, sizeof(pending_direct[i].id), "%s",
+             target->player ? "-" : dsda_ThingId(target, id, sizeof(id)));
+    snprintf(out, size, ";blast=%d;part=direct", pending_direct[i].blast);
+  }
+}
+
+// called at the start of P_RadiusAttack
+void dsda_TraceExplodeStart(mobj_t* spot, mobj_t* source, int damage, int distance) {
+  char detail[256];
+  char id[16];
+  char direct[48] = "";
+  int blast = 0, i;
 
   if (!trace_file)
     return;
+
+  for (i = 0; i < 16; i++)
+    if (pending_direct[i].missile == spot && pending_direct[i].blast) {
+      blast = pending_direct[i].blast;
+      snprintf(direct, sizeof(direct), ";direct=%s;direct_id=%s", pending_direct[i].target, pending_direct[i].id);
+      pending_direct[i].missile = NULL;
+      pending_direct[i].blast = 0;
+      break;
+    }
+  if (!blast)
+    blast = ++blast_count;
+
+  snprintf(detail, sizeof(detail), "blast=%d;spot=%s;id=%s;source=%s;bx=%d;by=%d;bz=%d;damage=%d;distance=%d%s",
+           blast, dsda_ThingName(spot), dsda_ThingId(spot, id, sizeof(id)), dsda_ThingName(source),
+           spot->x >> FRACBITS, spot->y >> FRACBITS, spot->z >> FRACBITS, damage, distance, direct);
+  dsda_TraceRow("explode", detail);
+
+  if (blast_depth < 8)
+    blast_stack[blast_depth] = blast;
+  blast_depth++;
+}
+
+// called at the end of P_RadiusAttack
+void dsda_TraceExplodeEnd(void) {
+  if (trace_file && blast_depth > 0)
+    blast_depth--;
+}
+
+void dsda_TraceDamage(mobj_t* target, mobj_t* inflictor, mobj_t* source, int damage) {
+  char detail[192];
+  char blast[40];
+
+  if (!trace_file)
+    return;
+
+  dsda_BlastSuffix(target, inflictor, blast, sizeof(blast));
 
   // damage dealt to anything but the player (monsters, barrels); called before the damage is
   // subtracted, so target->health is the health before this hit
   if (!target->player) {
     char id[16];
 
-    snprintf(detail, sizeof(detail), "target=%s;id=%s;amount=%d;source=%s;inflictor=%s;target_health=%d",
+    snprintf(detail, sizeof(detail), "target=%s;id=%s;amount=%d;source=%s;inflictor=%s;target_health=%d%s",
              dsda_ThingName(target), dsda_ThingId(target, id, sizeof(id)), damage,
-             dsda_ThingName(source), dsda_ThingName(inflictor), target->health);
+             dsda_ThingName(source), dsda_ThingName(inflictor), target->health, blast);
     dsda_TraceRow("hit", detail);
     return;
   }
 
-  snprintf(detail, sizeof(detail), "amount=%d;source=%s;inflictor=%s",
-           damage, dsda_ThingName(source), dsda_ThingName(inflictor));
+  snprintf(detail, sizeof(detail), "amount=%d;source=%s;inflictor=%s%s",
+           damage, dsda_ThingName(source), dsda_ThingName(inflictor), blast);
   dsda_TraceRow("damage", detail);
 
   // remembered for the death row: P_KillMobj does not get the inflictor or the damage

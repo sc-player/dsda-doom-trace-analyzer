@@ -33,5 +33,7 @@ void dsda_TraceFire(player_t* player);
 void dsda_TraceSecret(void);
 void dsda_TraceCard(int card);
 void dsda_TraceExit(int secret);
+void dsda_TraceExplodeStart(mobj_t* spot, mobj_t* source, int damage, int distance);
+void dsda_TraceExplodeEnd(void);
 
 #endif

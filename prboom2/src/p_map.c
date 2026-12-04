@@ -56,6 +56,7 @@
 #include "dsda/destructible.h"
 #include "dsda/excmd.h"
 #include "dsda/map_format.h"
+#include "dsda/trace.h"
 #include "dsda/mapinfo.h"
 
 #include "heretic/def.h"
@@ -2959,6 +2960,8 @@ void P_RadiusAttack(mobj_t* spot,mobj_t* source, int damage, int distance, int f
   bomb.distance = distance;
   bomb.flags = flags;
 
+  dsda_TraceExplodeStart(spot, bomb.source, damage, distance); // trace: read-only
+
   for (y=yl ; y<=yh ; y++)
     for (x=xl ; x<=xh ; x++)
       P_BlockThingsIterator (x, y, PIT_RadiusAttack );
@@ -2967,6 +2970,8 @@ void P_RadiusAttack(mobj_t* spot,mobj_t* source, int damage, int distance, int f
   {
     dsda_RadiusAttackDestructibles(xl, xh, yl, yh);
   }
+
+  dsda_TraceExplodeEnd(); // trace: read-only
 }
 
 
