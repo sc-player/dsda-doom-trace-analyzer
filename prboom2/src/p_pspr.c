@@ -1176,6 +1176,8 @@ void A_BFGSpray(mobj_t *mo)
 {
   int i;
 
+  dsda_TraceSprayStart(mo); // trace: read-only
+
   for (i=0 ; i<40 ; i++)  // offset angles from its attack angle
     {
       int j, damage;
@@ -1200,6 +1202,8 @@ void A_BFGSpray(mobj_t *mo)
 
       P_DamageMobj(linetarget, mo->target, mo->target, damage);
     }
+
+  dsda_TraceSprayEnd(); // trace: read-only
 }
 
 //

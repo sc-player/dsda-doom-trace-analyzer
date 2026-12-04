@@ -35,5 +35,7 @@ void dsda_TraceCard(int card);
 void dsda_TraceExit(int secret);
 void dsda_TraceExplodeStart(mobj_t* spot, mobj_t* source, int damage, int distance);
 void dsda_TraceExplodeEnd(void);
+void dsda_TraceSprayStart(mobj_t* ball);
+void dsda_TraceSprayEnd(void);
 
 #endif
